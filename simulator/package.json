@@ -1,0 +1,13 @@
+{
+  "name": "lotplatano-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simulador Node.js de lecturas ESP32 y alertas fitosanitarias para lotPlatano",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
