@@ -1,4 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +12,7 @@ import { ThermometerCard } from '@/components/ThermometerCard';
 import { BottomTabInset, Fonts, Palette, Radius, Spacing } from '@/constants/theme';
 import { useSettings } from '@/context/SettingsContext';
 import { useIsDark, useTheme } from '@/hooks/use-theme';
+import { useAlerts } from '@/hooks/useAlerts';
 import { useDeviceStatus } from '@/hooks/useDeviceStatus';
 import { useLatestReading } from '@/hooks/useLatestReading';
 import { triggerHaptic } from '@/utils/haptics';
@@ -48,9 +50,12 @@ const DEMO_PRESETS: Record<Exclude<DemoPreset, 'live'>, DemoValues> = {
 };
 
 export default function InicioScreen() {
+  const router = useRouter();
   const theme = useTheme();
   const isDark = useIsDark();
   const insets = useSafeAreaInsets();
+
+  const { data: activeAlerts } = useAlerts(false);
 
   const {
     data: device,
@@ -134,6 +139,8 @@ export default function InicioScreen() {
           onRetry={retryDevice}
           lastReadingTimestamp={reading?.timestamp ?? null}
           onPressShare={() => setShareModalVisible(true)}
+          unreadAlertsCount={activeAlerts.length}
+          onPressAlerts={() => router.push('/alertas')}
         />
 
         {/* Barra de control para Modo Demo / Vista Previa Animada */}

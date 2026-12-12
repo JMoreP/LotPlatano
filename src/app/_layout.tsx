@@ -21,6 +21,7 @@ function RootNavigator() {
     <ThemeProvider value={effectiveColorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="alertas" options={{ headerShown: false }} />
         <Stack.Screen
           name="configuracion"
           options={{

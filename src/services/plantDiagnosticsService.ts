@@ -182,10 +182,13 @@ function normalizarRespuestaIA(rawObj: unknown): ResultadoDiagnosticoIA | null {
     ? (severidadRaw as SeveridadDiagnostico)
     : 'media';
 
-  const confianzaNum =
+  const confianzaRaw =
     typeof data.confianza === 'number' && !Number.isNaN(data.confianza)
-      ? Math.max(0, Math.min(100, Math.round(data.confianza)))
+      ? data.confianza > 0 && data.confianza <= 1
+        ? data.confianza * 100
+        : data.confianza
       : 50;
+  const confianzaNum = Math.max(0, Math.min(100, Math.round(confianzaRaw)));
 
   const patologia =
     typeof data.patologia === 'string' && data.patologia.trim().length > 0
@@ -265,7 +268,7 @@ REGLAS ESTRICTAS:
   "patologia": string,
   "nombreCientifico": string,
   "severidad": "baja" | "media" | "alta",
-  "confianza": number,
+  "confianza": number (porcentaje entero de 0 a 100, por ejemplo 92),
   "explicacion": string,
   "accionesRecomendadas": string[],
   "requiereAgronomo": boolean
@@ -293,25 +296,11 @@ CONTEXTO DEL LOTE:
     });
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-    apiKey
-  )}`;
-
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0.2,
-      },
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Error Gemini API (${response.status})`);
-  }
+  const modelosCandidatos = [
+    'gemini-flash-lite-latest',
+    'gemini-3.5-flash-lite',
+    'gemini-flash-latest',
+  ] as const;
 
   interface GeminiApiResponse {
     candidates?: {
@@ -321,22 +310,62 @@ CONTEXTO DEL LOTE:
     }[];
   }
 
-  const json = (await response.json()) as GeminiApiResponse;
-  const textContent = json.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!textContent) {
-    throw new Error('Respuesta vacía de Gemini Vision');
+  let ultimoError: Error = new Error('No se pudo contactar a Gemini Vision');
+
+  for (const modelo of modelosCandidatos) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`;
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 18000);
+
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.2,
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        ultimoError = new Error(`Error Gemini API (${response.status}) en ${modelo}`);
+        continue;
+      }
+
+      const json = (await response.json()) as GeminiApiResponse;
+      const textContent = json.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!textContent) {
+        ultimoError = new Error(`Respuesta vacía de ${modelo}`);
+        continue;
+      }
+
+      const cleaned = textContent
+        .replace(/^```json\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim();
+      const parsed: unknown = JSON.parse(cleaned);
+      const normalizado = normalizarRespuestaIA(parsed);
+      if (!normalizado) {
+        ultimoError = new Error(`Formato JSON inválido devuelto por ${modelo}`);
+        continue;
+      }
+      return normalizado;
+    } catch (err) {
+      ultimoError =
+        err instanceof Error ? err : new Error(`Fallo consultando ${modelo}`);
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
 
-  const cleaned = textContent
-    .replace(/^```json\s*/i, '')
-    .replace(/```\s*$/i, '')
-    .trim();
-  const parsed: unknown = JSON.parse(cleaned);
-  const normalizado = normalizarRespuestaIA(parsed);
-  if (!normalizado) {
-    throw new Error('Formato JSON inválido devuelto por Gemini');
-  }
-  return normalizado;
+  throw ultimoError;
 }
 
 /**

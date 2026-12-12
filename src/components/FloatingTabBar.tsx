@@ -41,12 +41,17 @@ export const TAB_CONFIG: TabMeta[] = [
   { name: 'cultivo', title: 'Cultivo', activeIcon: 'leaf', inactiveIcon: 'leaf-outline' },
   { name: 'diagnostico', title: 'Diagnóstico', activeIcon: 'scan', inactiveIcon: 'scan-outline' },
   {
+    name: 'bitacora',
+    title: 'Bitácora',
+    activeIcon: 'journal',
+    inactiveIcon: 'journal-outline',
+  },
+  {
     name: 'historial',
     title: 'Historial',
     activeIcon: 'stats-chart',
     inactiveIcon: 'stats-chart-outline',
   },
-  { name: 'alertas', title: 'Alertas', activeIcon: 'warning', inactiveIcon: 'warning-outline' },
 ];
 
 export type FloatingTabBarProps = Parameters<

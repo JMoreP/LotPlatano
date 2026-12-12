@@ -42,6 +42,8 @@ interface DeviceStatusHeaderProps {
   onRetry: () => void;
   lastReadingTimestamp?: Timestamp | null;
   onPressShare?: () => void;
+  unreadAlertsCount?: number;
+  onPressAlerts?: () => void;
 }
 
 function getTimestampMillis(ts: Timestamp | null | undefined): number | null {
@@ -210,6 +212,8 @@ export function DeviceStatusHeader({
   onRetry,
   lastReadingTimestamp,
   onPressShare,
+  unreadAlertsCount = 0,
+  onPressAlerts,
 }: DeviceStatusHeaderProps) {
   const router = useRouter();
   const theme = useTheme();
@@ -266,8 +270,38 @@ export function DeviceStatusHeader({
           <ThemedText style={[styles.title, { color: theme.text }]}>{title}</ThemedText>
         </View>
 
-        {/* Botones de Compartir y Configuración con micro-interacciones */}
+        {/* Botones de Alertas, Compartir y Configuración con micro-interacciones */}
         <View style={styles.topActionsRow}>
+          {onPressAlerts && (
+            <Pressable
+              accessibilityLabel="Centro de Alertas Fitosanitarias"
+              onPress={() => {
+                triggerHaptic('light');
+                onPressAlerts();
+              }}
+              style={({ pressed }) => [
+                styles.actionButton,
+                {
+                  backgroundColor: theme.backgroundElement,
+                  borderColor: unreadAlertsCount > 0 ? Palette.red500 : theme.borderSubtle,
+                },
+                pressed && styles.pressed,
+              ]}>
+              <Ionicons
+                name={unreadAlertsCount > 0 ? 'notifications' : 'notifications-outline'}
+                size={19}
+                color={unreadAlertsCount > 0 ? Palette.red500 : theme.textSecondary}
+              />
+              {unreadAlertsCount > 0 && (
+                <View style={styles.alertBadge}>
+                  <ThemedText style={styles.alertBadgeText}>
+                    {unreadAlertsCount > 9 ? '9+' : String(unreadAlertsCount)}
+                  </ThemedText>
+                </View>
+              )}
+            </Pressable>
+          )}
+
           {onPressShare && (
             <Pressable
               accessibilityLabel="Compartir Reporte del Lote"
@@ -378,6 +412,25 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  alertBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: Palette.red500,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alertBadgeText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10,
+    lineHeight: 12,
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
   },
   titleBlock: {
     flex: 1,

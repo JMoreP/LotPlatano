@@ -23,8 +23,8 @@ export default function TabLayout() {
         <Tabs.Screen name="index" options={{ title: 'Inicio' }} />
         <Tabs.Screen name="cultivo" options={{ title: 'Cultivo' }} />
         <Tabs.Screen name="diagnostico" options={{ title: 'Diagnóstico' }} />
+        <Tabs.Screen name="bitacora" options={{ title: 'Bitácora' }} />
         <Tabs.Screen name="historial" options={{ title: 'Historial' }} />
-        <Tabs.Screen name="alertas" options={{ title: 'Alertas' }} />
       </Tabs>
     </LinearGradient>
   );

@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Sharing from 'expo-sharing';
-import { useRef, useState } from 'react';
+import { type ComponentRef, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -40,7 +40,7 @@ export function ShareReportModal({
 }: ShareReportModalProps) {
   const theme = useTheme();
   const isDark = useIsDark();
-  const reportCardRef = useRef<any>(null);
+  const reportCardRef = useRef<ComponentRef<typeof View>>(null);
   const [sharing, setSharing] = useState(false);
 
   const online = isDeviceOnline(device?.lastSeen, nowMs);
