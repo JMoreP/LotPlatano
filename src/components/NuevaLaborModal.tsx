@@ -1,6 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -294,18 +293,22 @@ export function NuevaLaborModal({
             onPress={handleConfirm}
             style={({ pressed }) => [
               styles.saveBtnWrapper,
+              styles.saveBtn,
+              { backgroundColor: isDark ? '#F8FAFC' : '#111827' },
               (pressed || saving) && styles.pressed,
             ]}>
-            <LinearGradient
-              colors={theme.primaryGradient as unknown as [string, string]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.saveBtn}>
-              <Ionicons name="checkmark-circle-outline" size={20} color="#FFFFFF" />
-              <ThemedText style={styles.saveBtnText}>
-                {saving ? 'Guardando...' : 'Guardar en Bitácora'}
-              </ThemedText>
-            </LinearGradient>
+            <Ionicons
+              name="checkmark"
+              size={20}
+              color={isDark ? '#090B0E' : '#FFFFFF'}
+            />
+            <ThemedText
+              style={[
+                styles.saveBtnText,
+                { color: isDark ? '#090B0E' : '#FFFFFF' },
+              ]}>
+              {saving ? 'Guardando...' : 'Guardar en Bitácora'}
+            </ThemedText>
           </Pressable>
         </View>
       </KeyboardAvoidingView>

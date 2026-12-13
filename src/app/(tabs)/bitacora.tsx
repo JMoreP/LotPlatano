@@ -1,6 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
@@ -208,53 +207,76 @@ export default function BitacoraScreen() {
           </Pressable>
         </View>
 
-        {/* Tarjeta resumen + Botón principal Registrar Labor */}
-        <GradientCard padding={Spacing.four}>
-          <View style={styles.summaryTopRow}>
-            <View style={styles.kpiItem}>
-              <ThemedText style={[styles.kpiValue, { color: theme.text }]}>
-                {resumenConteos.total}
-              </ThemedText>
-              <ThemedText style={[styles.kpiLabel, { color: theme.textSecondary }]}>
-                Eventos
-              </ThemedText>
-            </View>
-            <View style={[styles.kpiDivider, { backgroundColor: theme.borderSubtle }]} />
-            <View style={styles.kpiItem}>
-              <ThemedText style={[styles.kpiValue, { color: Palette.green500 }]}>
+        {/* Tarjetas Bento de resumen estilo Apple/Samsung Health + Botón Registrar */}
+        <View style={styles.bentoSummaryRow}>
+          <View style={styles.bentoSummaryCol}>
+            <GradientCard
+              gradient={
+                isDark
+                  ? (['#1D2129', '#171B22'] as const)
+                  : (['#F3FBF6', '#ECF8F1'] as const)
+              }
+              padding={Spacing.four}>
+              <View style={styles.bentoCardTop}>
+                <Ionicons name="leaf" size={17} color={Palette.green500} />
+                <ThemedText style={[styles.bentoCardTitle, { color: theme.text }]}>
+                  Labores
+                </ThemedText>
+              </View>
+              <ThemedText style={[styles.bentoBigValue, { color: theme.text }]}>
                 {resumenConteos.labores}
               </ThemedText>
-              <ThemedText style={[styles.kpiLabel, { color: theme.textSecondary }]}>
-                Labores
+              <ThemedText style={[styles.bentoCaption, { color: theme.textTertiary }]}>
+                registradas
               </ThemedText>
-            </View>
-            <View style={[styles.kpiDivider, { backgroundColor: theme.borderSubtle }]} />
-            <View style={styles.kpiItem}>
-              <ThemedText style={[styles.kpiValue, { color: '#0EA5E9' }]}>
-                {resumenConteos.diagnosticos}
-              </ThemedText>
-              <ThemedText style={[styles.kpiLabel, { color: theme.textSecondary }]}>
-                Diagnósticos IA
-              </ThemedText>
-            </View>
+            </GradientCard>
           </View>
 
-          <Pressable
-            onPress={() => {
-              triggerHaptic('light');
-              setModalNuevaLaborVisible(true);
-            }}
-            style={({ pressed }) => [styles.primaryBtnWrap, pressed && styles.pressed]}>
-            <LinearGradient
-              colors={theme.primaryGradient as unknown as [string, string]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.primaryBtn}>
-              <Ionicons name="add-circle-outline" size={19} color="#FFFFFF" />
-              <ThemedText style={styles.primaryBtnText}>Registrar Nueva Labor</ThemedText>
-            </LinearGradient>
-          </Pressable>
-        </GradientCard>
+          <View style={styles.bentoSummaryCol}>
+            <GradientCard
+              gradient={
+                isDark
+                  ? (['#1D2129', '#171B22'] as const)
+                  : (['#F2F9FF', '#EBF5FF'] as const)
+              }
+              padding={Spacing.four}>
+              <View style={styles.bentoCardTop}>
+                <Ionicons name="scan" size={17} color={Palette.sky500} />
+                <ThemedText style={[styles.bentoCardTitle, { color: theme.text }]}>
+                  Diagnósticos
+                </ThemedText>
+              </View>
+              <ThemedText style={[styles.bentoBigValue, { color: theme.text }]}>
+                {resumenConteos.diagnosticos}
+              </ThemedText>
+              <ThemedText style={[styles.bentoCaption, { color: theme.textTertiary }]}>
+                inspecciones
+              </ThemedText>
+            </GradientCard>
+          </View>
+        </View>
+
+        <Pressable
+          onPress={() => {
+            triggerHaptic('light');
+            setModalNuevaLaborVisible(true);
+          }}
+          style={({ pressed }) => [
+            styles.primaryBtn,
+            {
+              backgroundColor: isDark ? '#F8FAFC' : '#111827',
+            },
+            pressed && styles.pressed,
+          ]}>
+          <Ionicons name="add" size={20} color={isDark ? '#090B0E' : '#FFFFFF'} />
+          <ThemedText
+            style={[
+              styles.primaryBtnText,
+              { color: isDark ? '#090B0E' : '#FFFFFF' },
+            ]}>
+            Registrar Labor
+          </ThemedText>
+        </Pressable>
 
         {/* Filtros rápidos */}
         <ScrollView
@@ -271,16 +293,30 @@ export default function BitacoraScreen() {
                   styles.filterPill,
                   {
                     backgroundColor: active
-                      ? Palette.green500
-                      : theme.backgroundElement,
-                    borderColor: active ? Palette.green500 : theme.borderSubtle,
+                      ? isDark
+                        ? '#F8FAFC'
+                        : '#111827'
+                      : isDark
+                        ? '#161A22'
+                        : '#FFFFFF',
+                    borderColor: active
+                      ? isDark
+                        ? '#F8FAFC'
+                        : '#111827'
+                      : theme.border,
                   },
                   pressed && styles.pressed,
                 ]}>
                 <ThemedText
                   style={[
                     styles.filterPillText,
-                    { color: active ? '#FFFFFF' : theme.textSecondary },
+                    {
+                      color: active
+                        ? isDark
+                          ? '#090B0E'
+                          : '#FFFFFF'
+                        : theme.textSecondary,
+                    },
                   ]}>
                   {option.label}
                 </ThemedText>
@@ -478,7 +514,6 @@ export default function BitacoraScreen() {
                           <ThemedText
                             style={[styles.eventDate, { color: theme.textTertiary }]}>
                             {formatearFechaCortaBitacora(diagnostico.fechaISO)} · Diagnóstico
-                            IA
                           </ThemedText>
                         </View>
                       </View>
@@ -579,34 +614,38 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  summaryTopRow: {
+  bentoSummaryRow: {
+    flexDirection: 'row',
+    gap: Spacing.three,
+  },
+  bentoSummaryCol: {
+    flex: 1,
+  },
+  bentoCardTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.three,
+    gap: 7,
+    marginBottom: Spacing.two,
   },
-  kpiItem: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
+  bentoCardTitle: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 14,
+    letterSpacing: -0.2,
   },
-  kpiValue: {
+  bentoBigValue: {
     fontFamily: Fonts.sansExtraBold,
-    fontSize: 20,
-    lineHeight: 24,
+    fontSize: 28,
+    lineHeight: 32,
+    letterSpacing: -0.6,
     fontVariant: ['tabular-nums'],
   },
-  kpiLabel: {
-    fontFamily: Fonts.sansSemiBold,
-    fontSize: 11.5,
-    lineHeight: 15,
-  },
-  kpiDivider: {
-    width: 1,
-    height: 28,
+  bentoCaption: {
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    lineHeight: 16,
   },
   primaryBtnWrap: {
-    borderRadius: Radius.lg,
+    borderRadius: Radius['2xl'],
     overflow: 'hidden',
   },
   primaryBtn: {
@@ -614,8 +653,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingVertical: 12,
-    borderRadius: Radius.lg,
+    paddingVertical: 14,
+    borderRadius: Radius['2xl'],
   },
   primaryBtnText: {
     fontFamily: Fonts.sansBold,

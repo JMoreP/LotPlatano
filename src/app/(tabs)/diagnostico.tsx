@@ -2,7 +2,6 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image, type ImageSource } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { LinearGradient } from 'expo-linear-gradient';
 import { type ComponentProps, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -302,12 +301,11 @@ export default function DiagnosticoScreen() {
         <View style={styles.header}>
           <View style={styles.headerTextCol}>
             <ThemedText style={[styles.title, { color: theme.text }]}>
-              Diagnóstico de Campo
+              Diagnóstico
             </ThemedText>
             <ThemedText
               style={[styles.subtitle, { color: theme.textSecondary }]}>
-              Capture una foto de la planta, seleccione síntomas visibles o
-              describa lo que observa en el lote.
+              Inspección foliar y síntomas del lote
             </ThemedText>
           </View>
 
@@ -396,24 +394,14 @@ export default function DiagnosticoScreen() {
         <GradientCard padding={Spacing.four}>
           <View style={styles.cardTitleRow}>
             <View style={styles.cardTitleLeft}>
-              <View
-                style={[
-                  styles.iconBubble,
-                  {
-                    backgroundColor: isDark
-                      ? 'rgba(16, 185, 129, 0.16)'
-                      : 'rgba(5, 150, 105, 0.10)',
-                  },
-                ]}>
-                <Ionicons name="camera" size={18} color={theme.tint} />
-              </View>
+              <Ionicons name="camera" size={20} color={theme.text} />
               <View>
                 <ThemedText style={[styles.cardTitle, { color: theme.text }]}>
                   Evidencia Fotográfica
                 </ThemedText>
                 <ThemedText
                   style={[styles.cardSub, { color: theme.textTertiary }]}>
-                  Recomendado para análisis visual con IA
+                  Foto de hoja o planta afectada
                 </ThemedText>
               </View>
             </View>
@@ -481,18 +469,24 @@ export default function DiagnosticoScreen() {
                 onPress={handleTakePhoto}
                 style={({ pressed }) => [
                   styles.photoPrimaryBtn,
-                  { opacity: pressed ? 0.85 : 1 },
+                  styles.photoPrimaryGradient,
+                  {
+                    backgroundColor: isDark ? '#F8FAFC' : '#111827',
+                    opacity: pressed ? 0.85 : 1,
+                  },
                 ]}>
-                <LinearGradient
-                  colors={theme.primaryGradient as unknown as [string, string]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 1 }}
-                  style={styles.photoPrimaryGradient}>
-                  <Ionicons name="camera" size={18} color="#FFFFFF" />
-                  <ThemedText style={styles.photoPrimaryText}>
-                    Tomar Foto
-                  </ThemedText>
-                </LinearGradient>
+                <Ionicons
+                  name="camera"
+                  size={18}
+                  color={isDark ? '#090B0E' : '#FFFFFF'}
+                />
+                <ThemedText
+                  style={[
+                    styles.photoPrimaryText,
+                    { color: isDark ? '#090B0E' : '#FFFFFF' },
+                  ]}>
+                  Tomar Foto
+                </ThemedText>
               </Pressable>
 
               <Pressable
@@ -662,30 +656,42 @@ export default function DiagnosticoScreen() {
             onPress={handleRunDiagnosis}
             disabled={!canDiagnose || analyzing}
             style={({ pressed }) => [
-              styles.diagnoseBtnShadow,
-              { opacity: !canDiagnose ? 0.5 : pressed ? 0.88 : 1 },
+              styles.diagnoseBtn,
+              {
+                backgroundColor: isDark ? '#F8FAFC' : '#111827',
+                opacity: !canDiagnose ? 0.45 : pressed ? 0.85 : 1,
+              },
             ]}>
-            <LinearGradient
-              colors={theme.primaryGradient as unknown as [string, string]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.diagnoseBtn}>
-              {analyzing ? (
-                <>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                  <ThemedText style={styles.diagnoseBtnText}>
-                    Analizando tejido y telemetría...
-                  </ThemedText>
-                </>
-              ) : (
-                <>
-                  <Ionicons name="scan" size={18} color="#FFFFFF" />
-                  <ThemedText style={styles.diagnoseBtnText}>
-                    Realizar Diagnóstico
-                  </ThemedText>
-                </>
-              )}
-            </LinearGradient>
+            {analyzing ? (
+              <>
+                <ActivityIndicator
+                  size="small"
+                  color={isDark ? '#090B0E' : '#FFFFFF'}
+                />
+                <ThemedText
+                  style={[
+                    styles.diagnoseBtnText,
+                    { color: isDark ? '#090B0E' : '#FFFFFF' },
+                  ]}>
+                  Analizando muestra...
+                </ThemedText>
+              </>
+            ) : (
+              <>
+                <Ionicons
+                  name="scan"
+                  size={18}
+                  color={isDark ? '#090B0E' : '#FFFFFF'}
+                />
+                <ThemedText
+                  style={[
+                    styles.diagnoseBtnText,
+                    { color: isDark ? '#090B0E' : '#FFFFFF' },
+                  ]}>
+                  Realizar Diagnóstico
+                </ThemedText>
+              </>
+            )}
           </Pressable>
         </View>
       </ScrollView>

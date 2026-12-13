@@ -1,447 +1,307 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { setStatusBarStyle } from 'expo-status-bar';
+import type { Timestamp } from 'firebase/firestore';
+import { type ComponentProps, useCallback, useEffect, useMemo, useState } from 'react';
+import { type LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { DeviceStatusHeader } from '@/components/DeviceStatusHeader';
+import { HomeBentoRow } from '@/components/HomeBentoRow';
+import { ImmersiveWaterScene, type MoistureState } from '@/components/ImmersiveWaterScene';
 import { ShareReportModal } from '@/components/ShareReportModal';
-import { SoilMoistureWaveCard } from '@/components/SoilMoistureWaveCard';
 import { ThemedText } from '@/components/themed-text';
-import { ThermometerCard } from '@/components/ThermometerCard';
+import { PulseDot } from '@/components/ui/PulseDot';
 import { BottomTabInset, Fonts, Palette, Radius, Spacing } from '@/constants/theme';
 import { useSettings } from '@/context/SettingsContext';
 import { useIsDark, useTheme } from '@/hooks/use-theme';
 import { useAlerts } from '@/hooks/useAlerts';
 import { useDeviceStatus } from '@/hooks/useDeviceStatus';
 import { useLatestReading } from '@/hooks/useLatestReading';
+import type { Reading } from '@/types/firestore';
 import { triggerHaptic } from '@/utils/haptics';
 import { calcularEstadoFenologico, type EstadoFenologico } from '@/utils/phenology';
-import {
-  getHumidityStatus,
-  getMinutesAgo,
-  getTemperatureStatus,
-} from '@/utils/sensorStatus';
+import { formatTimeHHmm, getTemperatureStatus, isDeviceOnline } from '@/utils/sensorStatus';
 
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
 type DemoPreset = 'live' | 'dry' | 'optimal' | 'saturated';
 
-interface DemoValues {
-  humedad: number;
-  temperatura: number;
-  label: string;
+const DEMO_ORDER: DemoPreset[] = ['live', 'dry', 'optimal', 'saturated'];
+const DEMO_VALUES: Record<Exclude<DemoPreset, 'live'>, { humedad: number; temperatura: number }> = {
+  dry: { humedad: 22, temperatura: 30.4 },
+  optimal: { humedad: 56, temperatura: 25.1 },
+  saturated: { humedad: 84, temperatura: 23.6 },
+};
+
+const TELEMETRY_INTERVAL_MS = 5 * 60 * 1000;
+
+const STATE_COPY: Record<MoistureState, { label: string; verdict: string }> = {
+  optimo: { label: 'Óptimo', verdict: 'El suelo tiene la humedad ideal para esta etapa.' },
+  seco: { label: 'Seco', verdict: 'Déficit hídrico: conviene programar riego pronto.' },
+  saturado: { label: 'Saturado', verdict: 'Exceso de agua: vigila drenaje y riesgo de hongos.' },
+  sin_datos: { label: 'Sin datos', verdict: 'Esperando la primera lectura del sensor ESP32.' },
+};
+
+function toMillis(ts: Timestamp | null | undefined): number | null {
+  if (!ts) return null;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  return null;
 }
 
-const DEMO_PRESETS: Record<Exclude<DemoPreset, 'live'>, DemoValues> = {
-  dry: {
-    humedad: 20.0,
-    temperatura: 28.5,
-    label: '20% Seco',
-  },
-  optimal: {
-    humedad: 52.0,
-    temperatura: 24.2,
-    label: '52% Óptimo',
-  },
-  saturated: {
-    humedad: 80.0,
-    temperatura: 27.8,
-    label: '80% Saturado',
-  },
-};
+/** Línea compacta en vivo: "En línea · próxima lectura 04:32". */
+function LiveStatusLine({
+  online,
+  lastReadingTimestamp,
+  lastSeen,
+}: {
+  online: boolean;
+  lastReadingTimestamp: Timestamp | null;
+  lastSeen: string;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const lastMs = toMillis(lastReadingTimestamp);
+  const remaining = lastMs !== null ? Math.max(0, lastMs + TELEMETRY_INTERVAL_MS - now) : null;
+  const totalSec = remaining !== null ? Math.ceil(remaining / 1000) : 0;
+  const mmss = `${String(Math.floor(totalSec / 60)).padStart(2, '0')}:${String(totalSec % 60).padStart(2, '0')}`;
+
+  let detail = lastSeen !== '--:--' ? `última ${lastSeen}` : 'sin conexión';
+  if (online && remaining !== null) {
+    detail = remaining > 0 ? `próxima lectura ${mmss}` : 'sincronizando…';
+  }
+
+  return (
+    <View style={styles.liveRow}>
+      <PulseDot color={online ? '#6EE7B7' : '#FCA5A5'} size={7} />
+      <ThemedText style={styles.liveText}>
+        {online ? 'En línea' : 'Desconectado'} · {detail}
+      </ThemedText>
+    </View>
+  );
+}
+
+function GlassIconButton({
+  icon,
+  label,
+  onPress,
+  badge,
+}: {
+  icon: IoniconName;
+  label: string;
+  onPress: () => void;
+  badge?: number;
+}) {
+  return (
+    <Pressable
+      accessibilityLabel={label}
+      hitSlop={6}
+      onPress={() => {
+        triggerHaptic('light');
+        onPress();
+      }}
+      style={({ pressed }) => [styles.glassBtn, pressed && styles.pressed]}>
+      <Ionicons name={icon} size={19} color="#FFFFFF" />
+      {badge !== undefined && badge > 0 && (
+        <View style={styles.badge}>
+          <ThemedText style={styles.badgeText}>{badge > 9 ? '9+' : String(badge)}</ThemedText>
+        </View>
+      )}
+    </Pressable>
+  );
+}
 
 export default function InicioScreen() {
   const router = useRouter();
   const theme = useTheme();
   const isDark = useIsDark();
   const insets = useSafeAreaInsets();
+  const { plantingDate, effectiveColorScheme } = useSettings();
 
+  const { data: device } = useDeviceStatus();
+  const { data: reading, loading: readingLoading } = useLatestReading();
   const { data: activeAlerts } = useAlerts(false);
 
-  const {
-    data: device,
-    loading: deviceLoading,
-    error: deviceError,
-    retry: retryDevice,
-  } = useDeviceStatus();
-
-  const {
-    data: reading,
-    loading: readingLoading,
-    error: readingError,
-    retry: retryReading,
-  } = useLatestReading();
-
-  const { plantingDate } = useSettings();
-  const phenologyState = useMemo<EstadoFenologico>(() => {
-    return calcularEstadoFenologico(plantingDate);
-  }, [plantingDate]);
-  const [shareModalVisible, setShareModalVisible] = useState(false);
+  const phenology = useMemo<EstadoFenologico>(
+    () => calcularEstadoFenologico(plantingDate),
+    [plantingDate]
+  );
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [showDemoToolbar, setShowDemoToolbar] = useState(false);
-  const [activePreset, setActivePreset] = useState<DemoPreset>('live');
+  const [preset, setPreset] = useState<DemoPreset>('live');
+  const [shareVisible, setShareVisible] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(140);
+  const [sheetHeight, setSheetHeight] = useState(320);
 
   useEffect(() => {
-    const interval = setInterval(() => {
-      setNowMs(Date.now());
-    }, 30000);
-    return () => clearInterval(interval);
+    const id = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(id);
   }, []);
 
-  const handleToggleDemoBar = () => {
-    triggerHaptic('light');
-    setShowDemoToolbar((prev) => !prev);
-  };
+  // La escena siempre es oscura/saturada: forzar barra de estado clara solo en esta pestaña
+  useFocusEffect(
+    useCallback(() => {
+      setStatusBarStyle('light');
+      return () => setStatusBarStyle(effectiveColorScheme === 'dark' ? 'light' : 'dark');
+    }, [effectiveColorScheme])
+  );
 
-  const handleSelectPreset = (preset: DemoPreset) => {
+  const isDemo = preset !== 'live';
+  const humidity = isDemo ? DEMO_VALUES[preset].humedad : (reading?.humedad ?? null);
+  const temperature = isDemo ? DEMO_VALUES[preset].temperatura : (reading?.temperatura ?? null);
+
+  const moistureState: MoistureState =
+    humidity === null
+      ? 'sin_datos'
+      : humidity < phenology.humedadMin
+        ? 'seco'
+        : humidity > phenology.humedadMax
+          ? 'saturado'
+          : 'optimo';
+
+  const online = device ? isDeviceOnline(device.lastSeen, nowMs) : false;
+  const lastSeen = device ? formatTimeHHmm(device.lastSeen) : '--:--';
+  const temperatureStatus = temperature !== null ? getTemperatureStatus(temperature, isDark) : null;
+
+  const shareReading: Reading | null =
+    isDemo && reading
+      ? { ...reading, humedad: humidity ?? reading.humedad, temperatura: temperature ?? reading.temperatura }
+      : reading;
+
+  const handleCycleDemo = () => {
     triggerHaptic('medium');
-    setActivePreset(preset);
+    setPreset((prev) => DEMO_ORDER[(DEMO_ORDER.indexOf(prev) + 1) % DEMO_ORDER.length]);
   };
 
-  // Determinar valores a renderizar: datos simulados o datos reales de Firestore
-  const isDemoActive = activePreset !== 'live';
-  const effectiveHumidity = isDemoActive
-    ? DEMO_PRESETS[activePreset].humedad
-    : reading?.humedad ?? null;
-
-  const effectiveTemperature = isDemoActive
-    ? DEMO_PRESETS[activePreset].temperatura
-    : reading?.temperatura ?? null;
-
-  const minutesAgo = reading ? getMinutesAgo(reading.timestamp, nowMs) : null;
-  const timeSubtitle = isDemoActive
-    ? 'Modo Simulación Demo'
-    : minutesAgo !== null
-      ? `Hace ${minutesAgo} min`
-      : null;
-
-  const humidityStatus =
-    effectiveHumidity !== null ? getHumidityStatus(effectiveHumidity, isDark) : null;
-  const temperatureStatus =
-    effectiveTemperature !== null
-      ? getTemperatureStatus(effectiveTemperature, isDark)
-      : null;
+  const sheetBg = isDark ? '#0E1117' : '#FFFFFF';
+  const stateChipColor =
+    moistureState === 'seco'
+      ? Palette.amber500
+      : moistureState === 'saturado'
+        ? Palette.sky500
+        : moistureState === 'optimo'
+          ? Palette.green500
+          : theme.textTertiary;
 
   return (
     <View style={styles.screen}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + Spacing.three },
-        ]}>
-        {/* Cabecera con estado de conexión del ESP32 */}
-        <DeviceStatusHeader
-          title="Monitoreo Plátano"
-          device={device}
-          loading={deviceLoading}
-          error={deviceError}
-          nowMs={nowMs}
-          onRetry={retryDevice}
-          lastReadingTimestamp={reading?.timestamp ?? null}
-          onPressShare={() => setShareModalVisible(true)}
-          unreadAlertsCount={activeAlerts.length}
-          onPressAlerts={() => router.push('/alertas')}
-        />
+      <ImmersiveWaterScene
+        value={humidity}
+        state={moistureState}
+        isDark={isDark}
+        topReserved={headerHeight}
+        bottomReserved={sheetHeight}
+      />
 
-        {/* Barra de control para Modo Demo / Vista Previa Animada */}
-        <View style={styles.sectionHeader}>
-          <ThemedText style={[styles.sectionTitle, { color: theme.textSecondary }]}>
-            Telemetría en Vivo
-          </ThemedText>
+      {/* Cabecera editorial sobre el agua */}
+      <View
+        onLayout={(e: LayoutChangeEvent) => setHeaderHeight(e.nativeEvent.layout.height)}
+        style={[styles.header, { paddingTop: insets.top + Spacing.two }]}>
+        <View style={styles.headerTop}>
+          <View style={styles.headerTitles}>
+            <ThemedText style={styles.kicker}>LOTE · PLÁTANO HARTÓN</ThemedText>
+            <ThemedText style={styles.title}>Humedad</ThemedText>
+            <ThemedText style={styles.subtitle}>
+              ideal <ThemedText style={styles.subtitleStrong}>{`${phenology.humedadMin}–${phenology.humedadMax}%`}</ThemedText>
+              {` · Día ${phenology.diasTranscurridos} de 300`}
+            </ThemedText>
+          </View>
+
+          <View style={styles.headerActions}>
+            <GlassIconButton
+              icon={activeAlerts.length > 0 ? 'notifications' : 'notifications-outline'}
+              label="Alertas"
+              badge={activeAlerts.length}
+              onPress={() => router.push('/alertas')}
+            />
+            <GlassIconButton
+              icon="share-social-outline"
+              label="Compartir reporte"
+              onPress={() => setShareVisible(true)}
+            />
+            <GlassIconButton
+              icon="settings-outline"
+              label="Configuración"
+              onPress={() => router.push('/configuracion')}
+            />
+          </View>
+        </View>
+
+        <LiveStatusLine
+          online={online}
+          lastReadingTimestamp={reading?.timestamp ?? null}
+          lastSeen={lastSeen}
+        />
+      </View>
+
+      {/* Hoja inferior "Hoy" */}
+      <View
+        onLayout={(e: LayoutChangeEvent) => setSheetHeight(e.nativeEvent.layout.height)}
+        style={[
+          styles.sheet,
+          { backgroundColor: sheetBg, paddingBottom: BottomTabInset + Spacing.four },
+        ]}>
+        <View style={styles.sheetHeader}>
+          <ThemedText style={[styles.sheetTitle, { color: theme.text }]}>Hoy</ThemedText>
+
+          <View style={[styles.stateChip, { borderColor: stateChipColor }]}>
+            <View style={[styles.stateDot, { backgroundColor: stateChipColor }]} />
+            <ThemedText style={[styles.stateChipText, { color: theme.text }]}>
+              {STATE_COPY[moistureState].label}
+            </ThemedText>
+          </View>
 
           <Pressable
-            onPress={handleToggleDemoBar}
+            accessibilityLabel="Modo demostración"
+            onPress={handleCycleDemo}
+            hitSlop={8}
             style={({ pressed }) => [
-              styles.demoToggleBtn,
+              styles.demoBtn,
               {
-                backgroundColor: showDemoToolbar
+                backgroundColor: isDemo
                   ? isDark
-                    ? 'rgba(52, 211, 153, 0.18)'
-                    : 'rgba(5, 150, 105, 0.12)'
+                    ? '#F8FAFC'
+                    : '#111827'
                   : isDark
-                    ? 'rgba(255, 255, 255, 0.06)'
-                    : 'rgba(0, 0, 0, 0.05)',
-                borderColor: showDemoToolbar
-                  ? isDark
-                    ? Palette.green400
-                    : Palette.green600
-                  : theme.borderSubtle,
+                    ? 'rgba(255,255,255,0.06)'
+                    : 'rgba(15,23,42,0.05)',
               },
               pressed && styles.pressed,
             ]}>
             <Ionicons
-              name={showDemoToolbar ? 'sparkles' : 'sparkles-outline'}
-              size={13}
-              color={
-                showDemoToolbar
-                  ? isDark
-                    ? Palette.green400
-                    : Palette.green600
-                  : theme.textSecondary
-              }
+              name={isDemo ? 'options' : 'options-outline'}
+              size={14}
+              color={isDemo ? (isDark ? '#090B0E' : '#FFFFFF') : theme.textTertiary}
             />
-            <ThemedText
-              style={[
-                styles.demoToggleText,
-                {
-                  color: showDemoToolbar
-                    ? isDark
-                      ? Palette.green400
-                      : Palette.green600
-                    : theme.textSecondary,
-                },
-              ]}>
-              Vista Previa Animada
-            </ThemedText>
           </Pressable>
         </View>
 
-        {/* Panel selector interactivo de Demo */}
-        {showDemoToolbar && (
-          <View
-            style={[
-              styles.demoToolbarCard,
-              {
-                backgroundColor: isDark
-                  ? 'rgba(24, 24, 27, 0.75)'
-                  : 'rgba(255, 255, 255, 0.85)',
-                borderColor: theme.borderSubtle,
-              },
-            ]}>
-            <ThemedText style={[styles.demoToolbarNotice, { color: theme.textTertiary }]}>
-              Prueba la dinámica de fluidos y termómetro en tiempo real:
-            </ThemedText>
+        <Animated.View key={moistureState} entering={FadeIn.duration(300)} exiting={FadeOut.duration(150)}>
+          <ThemedText style={[styles.verdict, { color: theme.textSecondary }]}>
+            {isDemo ? 'Demostración · ' : ''}
+            {STATE_COPY[moistureState].verdict}
+          </ThemedText>
+        </Animated.View>
 
-            <View style={styles.demoChipsRow}>
-              {/* Opción En Vivo */}
-              <Pressable
-                onPress={() => handleSelectPreset('live')}
-                style={[
-                  styles.demoChip,
-                  activePreset === 'live' && styles.demoChipActive,
-                  {
-                    backgroundColor:
-                      activePreset === 'live'
-                        ? isDark
-                          ? 'rgba(52, 211, 153, 0.22)'
-                          : 'rgba(16, 185, 129, 0.15)'
-                        : isDark
-                          ? 'rgba(255, 255, 255, 0.05)'
-                          : 'rgba(0, 0, 0, 0.04)',
-                    borderColor:
-                      activePreset === 'live'
-                        ? Palette.green500
-                        : 'transparent',
-                  },
-                ]}>
-                <Ionicons
-                  name="radio"
-                  size={12}
-                  color={
-                    activePreset === 'live'
-                      ? Palette.green500
-                      : theme.textTertiary
-                  }
-                />
-                <ThemedText
-                  style={[
-                    styles.demoChipText,
-                    {
-                      color:
-                        activePreset === 'live'
-                          ? isDark
-                            ? Palette.green400
-                            : Palette.green700
-                          : theme.textSecondary,
-                      fontFamily:
-                        activePreset === 'live' ? Fonts.semiBold : Fonts.regular,
-                    },
-                  ]}>
-                  En Vivo
-                </ThemedText>
-              </Pressable>
-
-              {/* Opción 20% Seco */}
-              <Pressable
-                onPress={() => handleSelectPreset('dry')}
-                style={[
-                  styles.demoChip,
-                  activePreset === 'dry' && styles.demoChipActive,
-                  {
-                    backgroundColor:
-                      activePreset === 'dry'
-                        ? isDark
-                          ? 'rgba(245, 158, 11, 0.22)'
-                          : Palette.amber100
-                        : isDark
-                          ? 'rgba(255, 255, 255, 0.05)'
-                          : 'rgba(0, 0, 0, 0.04)',
-                    borderColor:
-                      activePreset === 'dry'
-                        ? Palette.amber500
-                        : 'transparent',
-                  },
-                ]}>
-                <Ionicons
-                  name="water"
-                  size={12}
-                  color={
-                    activePreset === 'dry'
-                      ? Palette.amber500
-                      : theme.textTertiary
-                  }
-                />
-                <ThemedText
-                  style={[
-                    styles.demoChipText,
-                    {
-                      color:
-                        activePreset === 'dry'
-                          ? isDark
-                            ? Palette.amber400
-                            : Palette.amber800
-                          : theme.textSecondary,
-                      fontFamily:
-                        activePreset === 'dry' ? Fonts.semiBold : Fonts.regular,
-                    },
-                  ]}>
-                  20% Seco
-                </ThemedText>
-              </Pressable>
-
-              {/* Opción 52% Óptimo */}
-              <Pressable
-                onPress={() => handleSelectPreset('optimal')}
-                style={[
-                  styles.demoChip,
-                  activePreset === 'optimal' && styles.demoChipActive,
-                  {
-                    backgroundColor:
-                      activePreset === 'optimal'
-                        ? isDark
-                          ? 'rgba(16, 185, 129, 0.22)'
-                          : 'rgba(16, 185, 129, 0.12)'
-                        : isDark
-                          ? 'rgba(255, 255, 255, 0.05)'
-                          : 'rgba(0, 0, 0, 0.04)',
-                    borderColor:
-                      activePreset === 'optimal'
-                        ? Palette.green500
-                        : 'transparent',
-                  },
-                ]}>
-                <Ionicons
-                  name="leaf"
-                  size={12}
-                  color={
-                    activePreset === 'optimal'
-                      ? Palette.green500
-                      : theme.textTertiary
-                  }
-                />
-                <ThemedText
-                  style={[
-                    styles.demoChipText,
-                    {
-                      color:
-                        activePreset === 'optimal'
-                          ? isDark
-                            ? Palette.green400
-                            : Palette.green700
-                          : theme.textSecondary,
-                      fontFamily:
-                        activePreset === 'optimal'
-                          ? Fonts.semiBold
-                          : Fonts.regular,
-                    },
-                  ]}>
-                  52% Óptimo
-                </ThemedText>
-              </Pressable>
-
-              {/* Opción 80% Saturado */}
-              <Pressable
-                onPress={() => handleSelectPreset('saturated')}
-                style={[
-                  styles.demoChip,
-                  activePreset === 'saturated' && styles.demoChipActive,
-                  {
-                    backgroundColor:
-                      activePreset === 'saturated'
-                        ? isDark
-                          ? 'rgba(14, 165, 233, 0.22)'
-                          : Palette.sky100
-                        : isDark
-                          ? 'rgba(255, 255, 255, 0.05)'
-                          : 'rgba(0, 0, 0, 0.04)',
-                    borderColor:
-                      activePreset === 'saturated'
-                        ? Palette.sky500
-                        : 'transparent',
-                  },
-                ]}>
-                <Ionicons
-                  name="rainy"
-                  size={12}
-                  color={
-                    activePreset === 'saturated'
-                      ? Palette.sky500
-                      : theme.textTertiary
-                  }
-                />
-                <ThemedText
-                  style={[
-                    styles.demoChipText,
-                    {
-                      color:
-                        activePreset === 'saturated'
-                          ? isDark
-                            ? Palette.sky400
-                            : Palette.sky800
-                          : theme.textSecondary,
-                      fontFamily:
-                        activePreset === 'saturated'
-                          ? Fonts.semiBold
-                          : Fonts.regular,
-                    },
-                  ]}>
-                  80% Sat.
-                </ThemedText>
-              </Pressable>
-            </View>
-          </View>
-        )}
-
-        {/* 1. Medidor inmersivo: Ola Líquida de Humedad */}
-        <SoilMoistureWaveCard
-          value={effectiveHumidity}
-          status={humidityStatus}
-          subtitle={timeSubtitle}
-          loading={isDemoActive ? false : readingLoading}
-          error={isDemoActive ? null : readingError}
-          onRetry={retryReading}
-          humedadMin={phenologyState?.humedadMin}
-          humedadMax={phenologyState?.humedadMax}
+        <HomeBentoRow
+          temperature={temperature}
+          temperatureStatus={temperatureStatus}
+          loading={isDemo ? false : readingLoading}
+          phenology={phenology}
+          onPressCultivo={() => router.push('/cultivo')}
         />
+      </View>
 
-        {/* 2. Medidor inmersivo: Termómetro con Gradiente Continuo y Cursor Pulsante */}
-        <ThermometerCard
-          value={effectiveTemperature}
-          status={temperatureStatus}
-          subtitle={timeSubtitle}
-          loading={isDemoActive ? false : readingLoading}
-          error={isDemoActive ? null : readingError}
-          onRetry={retryReading}
-        />
-      </ScrollView>
-
-      {/* Modal para Compartir Reporte Ejecutivo */}
       <ShareReportModal
-        visible={shareModalVisible}
-        onClose={() => setShareModalVisible(false)}
+        visible={shareVisible}
+        onClose={() => setShareVisible(false)}
         device={device}
-        reading={isDemoActive ? { ...reading, humedad: effectiveHumidity, temperatura: effectiveTemperature } as any : reading}
-        phenologyState={phenologyState}
+        reading={shareReading}
+        phenologyState={phenology}
         nowMs={nowMs}
       />
     </View>
@@ -451,75 +311,152 @@ export default function InicioScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: 'transparent',
+    overflow: 'hidden',
   },
-  content: {
-    padding: Spacing.four,
-    paddingBottom: BottomTabInset + Spacing.five,
-    gap: Spacing.four,
+  header: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    paddingHorizontal: 22,
+    gap: 10,
   },
-  sectionHeader: {
+  headerTop: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    paddingHorizontal: 2,
-    marginTop: Spacing.one,
+    gap: Spacing.two,
   },
-  sectionTitle: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 13,
-    letterSpacing: 0.3,
-    textTransform: 'uppercase',
+  headerTitles: {
+    flex: 1,
+    gap: 2,
   },
-  demoToggleBtn: {
+  kicker: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10.5,
+    letterSpacing: 1.6,
+    color: 'rgba(255,255,255,0.62)',
+  },
+  title: {
+    fontFamily: Fonts.sansLight,
+    fontSize: 38,
+    lineHeight: 44,
+    letterSpacing: -1,
+    color: '#FFFFFF',
+  },
+  subtitle: {
+    fontFamily: Fonts.sansLight,
+    fontSize: 16,
+    lineHeight: 22,
+    color: 'rgba(255,255,255,0.72)',
+    fontVariant: ['tabular-nums'],
+  },
+  subtitleStrong: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 16,
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+  },
+  headerActions: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 4,
+  },
+  glassBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.30)',
+  },
+  badge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: Palette.red500,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 10,
+    lineHeight: 12,
+    color: '#FFFFFF',
+    fontVariant: ['tabular-nums'],
+  },
+  liveRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: Spacing.two,
-    paddingVertical: 5,
+    gap: 7,
+  },
+  liveText: {
+    fontFamily: Fonts.sansSemiBold,
+    fontSize: 12,
+    color: 'rgba(255,255,255,0.80)',
+    fontVariant: ['tabular-nums'],
+  },
+  sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    paddingHorizontal: Spacing.four,
+    paddingTop: 22,
+    gap: 10,
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sheetTitle: {
+    fontFamily: Fonts.sansExtraBold,
+    fontSize: 26,
+    lineHeight: 31,
+    letterSpacing: -0.6,
+  },
+  stateChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: Radius.full,
     borderWidth: 1,
   },
-  demoToggleText: {
-    fontFamily: Fonts.medium,
-    fontSize: 11.5,
+  stateDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  stateChipText: {
+    fontFamily: Fonts.sansBold,
+    fontSize: 12,
+  },
+  demoBtn: {
+    marginLeft: 'auto',
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verdict: {
+    fontFamily: Fonts.sans,
+    fontSize: 13.5,
+    lineHeight: 19,
+    marginBottom: 4,
   },
   pressed: {
     opacity: 0.75,
-  },
-  demoToolbarCard: {
-    padding: Spacing.three,
-    borderRadius: Radius.xl,
-    borderWidth: 1,
-    gap: Spacing.two,
-  },
-  demoToolbarNotice: {
-    fontFamily: Fonts.regular,
-    fontSize: 11,
-  },
-  demoChipsRow: {
-    flexDirection: 'row',
-    gap: Spacing.one,
-  },
-  demoChip: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingVertical: 7,
-    paddingHorizontal: 4,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-  },
-  demoChipActive: {
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  demoChipText: {
-    fontSize: 10.5,
   },
 });

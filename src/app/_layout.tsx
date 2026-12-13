@@ -1,4 +1,6 @@
 import {
+  Manrope_200ExtraLight,
+  Manrope_300Light,
   Manrope_500Medium,
   Manrope_600SemiBold,
   Manrope_700Bold,
@@ -38,6 +40,8 @@ function RootNavigator() {
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
+    Manrope_200ExtraLight,
+    Manrope_300Light,
     Manrope_500Medium,
     Manrope_600SemiBold,
     Manrope_700Bold,

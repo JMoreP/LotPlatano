@@ -21,7 +21,7 @@ export function GradientCard({
   const colors =
     gradient ??
     (isDark
-      ? (['#1B2028', '#151920'] as const)
+      ? (['#1A1F29', '#141820'] as const)
       : (['#FFFFFF', '#FFFFFF'] as const));
 
   return (
@@ -34,7 +34,7 @@ export function GradientCard({
           styles.card,
           {
             padding,
-            borderColor: isDark ? theme.borderSubtle : theme.border,
+            borderColor: isDark ? theme.border : theme.border,
             borderWidth: 1,
           },
         ]}>

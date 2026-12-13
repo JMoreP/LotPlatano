@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
 import { LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
@@ -5,7 +6,8 @@ import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-na
 import { ThemedText } from '@/components/themed-text';
 import { Fonts, Radius, Spacing } from '@/constants/theme';
 import type { TimeRange } from '@/hooks/useReadingsRange';
-import { useTheme } from '@/hooks/use-theme';
+import { useIsDark, useTheme } from '@/hooks/use-theme';
+import { isHapticsEnabled } from '@/utils/haptics';
 
 interface RangeOption {
   value: TimeRange;
@@ -28,6 +30,7 @@ interface RangeSelectorProps {
  */
 export function RangeSelector({ selectedRange, onSelectRange }: RangeSelectorProps) {
   const theme = useTheme();
+  const isDark = useIsDark();
   const [containerWidth, setContainerWidth] = useState(0);
 
   const selectedIndex = Math.max(
@@ -56,14 +59,17 @@ export function RangeSelector({ selectedRange, onSelectRange }: RangeSelectorPro
     setContainerWidth(event.nativeEvent.layout.width);
   };
 
+  const indicatorBg = isDark ? '#F8FAFC' : '#111827';
+  const activeTextColor = isDark ? '#090B0E' : '#FFFFFF';
+
   return (
     <View
       onLayout={handleLayout}
       style={[
         styles.container,
         {
-          backgroundColor: theme.backgroundElement,
-          borderColor: theme.borderSubtle,
+          backgroundColor: isDark ? '#161A22' : '#FFFFFF',
+          borderColor: theme.border,
         },
       ]}>
       {tabWidth > 0 && (
@@ -72,7 +78,7 @@ export function RangeSelector({ selectedRange, onSelectRange }: RangeSelectorPro
             styles.indicator,
             {
               width: tabWidth,
-              backgroundColor: theme.tint,
+              backgroundColor: indicatorBg,
             },
             indicatorStyle,
           ]}
@@ -85,12 +91,17 @@ export function RangeSelector({ selectedRange, onSelectRange }: RangeSelectorPro
           return (
             <Pressable
               key={option.value}
-              onPress={() => onSelectRange(option.value)}
+              onPress={() => {
+                if (isHapticsEnabled()) {
+                  Haptics.selectionAsync().catch(() => {});
+                }
+                onSelectRange(option.value);
+              }}
               style={styles.button}>
               <ThemedText
                 style={[
                   styles.label,
-                  { color: isSelected ? '#FFFFFF' : theme.textSecondary },
+                  { color: isSelected ? activeTextColor : theme.textSecondary },
                 ]}>
                 {option.label}
               </ThemedText>
